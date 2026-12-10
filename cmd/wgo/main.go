@@ -39,6 +39,8 @@ func main() {
 		"ip4-addr", "10.143.0.0/16", "tunnel IPv4 network")
 	ip6Addr := flag.String(
 		"ip6-addr", "fdad:b10c:a::/48", "tunnel IPv6 network")
+	mlkemKey := flag.String(
+		"mlkem-key-file", "", "ML-KEM-768 seed file for client preshared keys, created when missing; empty disables preshared keys")
 	logJSON := flag.Bool("log-json", true, "log json compatible with stackdriver agent")
 	flag.Parse()
 
@@ -97,12 +99,22 @@ func main() {
 		port:      *wgPort,
 		publicKey: c.PublicKey(),
 	}
+	var psk *operator.PSKDeriver
+	if *mlkemKey != "" {
+		dk, err := operator.LoadOrCreateMLKEMKey(*mlkemKey)
+		if err != nil {
+			log.Fatal("main.LoadOrCreateMLKEMKey: ", err)
+		}
+		psk = operator.NewPSKDeriver(dk, c.PublicKey())
+	}
+	prometheus.MustRegister(operator.PSKPeers)
+
 	log.Infof("WireGuard Operator version %s", version)
 	log.Infof("Public key: %s", base64.StdEncoding.EncodeToString(c.PublicKey()))
 
 	http.Handle("/metrics", promhttp.Handler())
-	http.HandleFunc("/v1/peer", operator.PeerHandler(c, id, p, net6))
-	http.HandleFunc("/v1/id", operator.IDHandler(id))
+	http.HandleFunc("/v1/peer", operator.PeerHandler(c, id, p, net6, psk))
+	http.HandleFunc("/v1/id", operator.IDHandler(id, psk))
 	if *tlsKey != "" {
 		err = listenAndServeMutualTLS(*listenAddr, *clientCert, *tlsCert, *tlsKey)
 	} else {
