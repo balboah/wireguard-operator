@@ -13,7 +13,9 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *net.IPNet) http.HandlerFunc {
+// PeerHandler adds, replaces and removes peers. psk may be nil, in which case
+// requests carrying a preshared key ciphertext are rejected.
+func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *net.IPNet, psk *PSKDeriver) http.HandlerFunc {
 	// FIXME: do we need mutex for client?
 	return func(rw http.ResponseWriter, req *http.Request) {
 		defer req.Body.Close()
@@ -27,7 +29,13 @@ func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *n
 				return
 			}
 
-			ip4, ip6, err := putPeer(c, js.PublicKey, p, ip6prefix)
+			key, err := psk.PeerPSK(js.PSKCiphertext, js.PublicKey)
+			if err != nil {
+				log.Debug("PeerHandler.PUT: ", err)
+				rw.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			ip4, ip6, err := putPeer(c, js.PublicKey, key, p, ip6prefix)
 			if err != nil {
 				log.Error("PeerHandler.PUT: ", err)
 				rw.WriteHeader(http.StatusBadRequest)
@@ -50,7 +58,7 @@ func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *n
 				return
 			}
 
-			if err := replacePeers(c, js.Peers, p, ip6prefix); err != nil {
+			if err := replacePeers(c, js.Peers, psk, p, ip6prefix); err != nil {
 				log.Error("PeerHandler.POST: ", err)
 				rw.WriteHeader(http.StatusBadRequest)
 				return
@@ -80,8 +88,9 @@ func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *n
 	}
 }
 
-// putPeer appends the public key with a list of allowed IP adresses.
-func putPeer(c WgDeviceConfigurator, publicKey []byte, p IPPool, ip6prefix *net.IPNet) (ip4, ip6 net.IP, err error) {
+// putPeer appends the public key with a list of allowed IP adresses and sets
+// its preshared key, where the all-zero key means none.
+func putPeer(c WgDeviceConfigurator, publicKey []byte, psk *wgtypes.Key, p IPPool, ip6prefix *net.IPNet) (ip4, ip6 net.IP, err error) {
 	pk, err := wgtypes.NewKey(publicKey)
 	if err != nil {
 		return nil, nil, err
@@ -110,6 +119,7 @@ func putPeer(c WgDeviceConfigurator, publicKey []byte, p IPPool, ip6prefix *net.
 					net.IPNet{IP: ip6, Mask: net.CIDRMask(128, 128)},
 				},
 				ReplaceAllowedIPs: true,
+				PresharedKey:      psk,
 			},
 		},
 	})
@@ -117,7 +127,9 @@ func putPeer(c WgDeviceConfigurator, publicKey []byte, p IPPool, ip6prefix *net.
 	return ip4, ip6, err
 }
 
-func replacePeers(c WgDeviceConfigurator, replacements []proto.PeerReplacement, p IPPool, ip6prefix *net.IPNet) error {
+// replacePeers makes the device's peers exactly the given replacements, used
+// by the sync process to restore state after either side restarts.
+func replacePeers(c WgDeviceConfigurator, replacements []proto.PeerReplacement, psk *PSKDeriver, p IPPool, ip6prefix *net.IPNet) error {
 	// Validate input and list all IPs to allocate in pool.
 	wgPeers := make([]wgtypes.PeerConfig, len(replacements))
 	allocatedIPs := make([]net.IP, len(replacements))
@@ -145,8 +157,13 @@ func replacePeers(c WgDeviceConfigurator, replacements []proto.PeerReplacement, 
 		if err != nil {
 			return err
 		}
+		presharedKey, err := psk.PeerPSK(r.PSKCiphertext, r.PublicKey)
+		if err != nil {
+			return err
+		}
 		wgPeers[n] = wgtypes.PeerConfig{
-			PublicKey: pk,
+			PublicKey:    pk,
+			PresharedKey: presharedKey,
 			AllowedIPs: []net.IPNet{
 				{IP: ip4, Mask: net.CIDRMask(32, 32)},
 				{IP: ip6, Mask: net.CIDRMask(128, 128)},

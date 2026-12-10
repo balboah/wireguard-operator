@@ -26,7 +26,7 @@ func TestIDHandler(t *testing.T) {
 	req := httptest.NewRequest("GET", "http://operator/v1/id", nil)
 	w := httptest.NewRecorder()
 	started := time.Now()
-	h := IDHandler(id)
+	h := IDHandler(id, nil)
 	h(w, req)
 	if w.Code != http.StatusOK {
 		t.Error(http.StatusText(w.Code))

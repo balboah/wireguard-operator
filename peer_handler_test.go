@@ -31,7 +31,7 @@ func testPeerHandler(t *testing.T, wg WgDeviceConfigurator) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := PeerHandler(wg, dummy{}, pool, prefix)
+	h := PeerHandler(wg, dummy{}, pool, prefix, nil)
 
 	t.Run("add peer", func(t *testing.T) {
 		pr := proto.PeerRequest{
@@ -207,10 +207,14 @@ func (d dummy) ConfigureDevice(cfg wgtypes.Config) error {
 			delete(d, p.PublicKey)
 			continue
 		}
-		d[p.PublicKey] = wgtypes.Peer{
+		peer := wgtypes.Peer{
 			PublicKey:  p.PublicKey,
 			AllowedIPs: p.AllowedIPs,
 		}
+		if p.PresharedKey != nil {
+			peer.PresharedKey = *p.PresharedKey
+		}
+		d[p.PublicKey] = peer
 	}
 	return nil
 }
