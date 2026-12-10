@@ -67,45 +67,33 @@ func TestPeerPSK(t *testing.T) {
 
 	t.Run("round trip", func(t *testing.T) {
 		ct, want := encapsulate(t, d, device)
-		got, err := d.PeerPSK(ct, device)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if *got != want {
+		if got := d.PeerPSK(ct, device); *got != want {
 			t.Error("gateway and client derived different PSKs")
 		}
 	})
 	t.Run("ciphertext bound to device", func(t *testing.T) {
 		ct, want := encapsulate(t, d, device)
-		got, err := d.PeerPSK(ct, bytes.Repeat([]byte{0x04}, 32))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if *got == want {
+		if got := d.PeerPSK(ct, bytes.Repeat([]byte{0x04}, 32)); *got == want {
 			t.Error("a ciphertext reused for another device must not give the same PSK")
 		}
 	})
 	t.Run("no ciphertext clears", func(t *testing.T) {
-		got, err := d.PeerPSK(nil, device)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if *got != (wgtypes.Key{}) {
+		if got := d.PeerPSK(nil, device); *got != (wgtypes.Key{}) {
 			t.Error("expected the all-zero key")
 		}
 	})
 	t.Run("wrong size", func(t *testing.T) {
-		if _, err := d.PeerPSK([]byte{1, 2, 3}, device); err == nil {
-			t.Error("expected an error")
+		if got := d.PeerPSK([]byte{1, 2, 3}, device); *got != (wgtypes.Key{}) {
+			t.Error("expected the all-zero key")
 		}
 	})
 	t.Run("not configured", func(t *testing.T) {
 		var none *PSKDeriver
-		if _, err := none.PeerPSK(make([]byte, mlkem.CiphertextSize768), device); err != ErrPSKUnsupported {
+		if _, err := none.derive(make([]byte, mlkem.CiphertextSize768), device); err != ErrPSKUnsupported {
 			t.Errorf("err = %v", err)
 		}
-		if got, err := none.PeerPSK(nil, device); err != nil || *got != (wgtypes.Key{}) {
-			t.Errorf("no ciphertext without a key must still work: %v", err)
+		if got := none.PeerPSK(make([]byte, mlkem.CiphertextSize768), device); *got != (wgtypes.Key{}) {
+			t.Error("expected the all-zero key")
 		}
 	})
 }
@@ -174,8 +162,13 @@ func TestPeerHandlerPSK(t *testing.T) {
 		t.Error("PUT without a ciphertext kept the PSK")
 	}
 
-	if code := put([]byte("garbage")); code != http.StatusBadRequest {
+	// An unusable ciphertext still adds the peer, without a PSK, since the
+	// sync process stops on a failed peer write.
+	if code := put([]byte("garbage")); code != http.StatusOK {
 		t.Errorf("bad ciphertext: %s", http.StatusText(code))
+	}
+	if got := wg[device].PresharedKey; got != (wgtypes.Key{}) {
+		t.Error("bad ciphertext left a PSK")
 	}
 
 	// A restart of either side re-syncs through POST, which must keep PSKs.

@@ -14,7 +14,7 @@ import (
 )
 
 // PeerHandler adds, replaces and removes peers. psk may be nil, in which case
-// requests carrying a preshared key ciphertext are rejected.
+// peers get no preshared key even when a ciphertext is sent.
 func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *net.IPNet, psk *PSKDeriver) http.HandlerFunc {
 	// FIXME: do we need mutex for client?
 	return func(rw http.ResponseWriter, req *http.Request) {
@@ -29,12 +29,7 @@ func PeerHandler(c WgDeviceConfigurator, wgID WgIdentity, p IPPool, ip6prefix *n
 				return
 			}
 
-			key, err := psk.PeerPSK(js.PSKCiphertext, js.PublicKey)
-			if err != nil {
-				log.Debug("PeerHandler.PUT: ", err)
-				rw.WriteHeader(http.StatusBadRequest)
-				return
-			}
+			key := psk.PeerPSK(js.PSKCiphertext, js.PublicKey)
 			ip4, ip6, err := putPeer(c, js.PublicKey, key, p, ip6prefix)
 			if err != nil {
 				log.Error("PeerHandler.PUT: ", err)
@@ -157,10 +152,7 @@ func replacePeers(c WgDeviceConfigurator, replacements []proto.PeerReplacement, 
 		if err != nil {
 			return err
 		}
-		presharedKey, err := psk.PeerPSK(r.PSKCiphertext, r.PublicKey)
-		if err != nil {
-			return err
-		}
+		presharedKey := psk.PeerPSK(r.PSKCiphertext, r.PublicKey)
 		wgPeers[n] = wgtypes.PeerConfig{
 			PublicKey:    pk,
 			PresharedKey: presharedKey,
