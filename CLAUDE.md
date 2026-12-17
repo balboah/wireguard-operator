@@ -47,7 +47,7 @@ This is a WireGuard operator that exposes WireGuard configuration through HTTP J
 ### API Endpoints
 
 - `/v1/peer` - Peer management (PUT to add/update, POST to replace all, DELETE to remove). Without mTLS, writes are accepted from loopback callers only (403 otherwise)
-- `/v1/id` - Get operator identity information
+- `/v1/id` - Get operator identity information, including the ML-KEM public key when preshared keys are enabled
 - `/metrics` - Prometheus metrics endpoint
 
 ### Configuration
@@ -56,6 +56,7 @@ The operator accepts various command-line flags for:
 - WireGuard interface configuration (interface name, port, private key)
 - Network configuration (IPv4/IPv6 CIDR ranges)
 - TLS/mTLS setup for secure API access
+- `-mlkem-key-file`: ML-KEM-768 seed (created when missing) that enables client preshared keys. Peers sent with a `psk_ciphertext` get `PresharedKey = HKDF-SHA256(decapsulated secret, info "blokada wg psk v1" + peer key + gateway key)` (`psk.go`)
 - Logging configuration
 
 ### Integration Testing Requirements

@@ -7,6 +7,10 @@ import (
 
 type PeerRequest struct {
 	PublicKey []byte `json:"public_key"`
+	// PSKCiphertext is the client's ML-KEM-768 ciphertext for the gateway's
+	// ML-KEM key. The gateway derives the peer's preshared key from it. Absent
+	// means no preshared key.
+	PSKCiphertext []byte `json:"psk_ciphertext,omitempty"`
 }
 
 type PeerResponse struct {
@@ -29,4 +33,6 @@ type PeerReplaceRequest struct {
 type PeerReplacement struct {
 	PublicKey []byte
 	VIPs      []net.IP
+	// PSKCiphertext as in PeerRequest.
+	PSKCiphertext []byte `json:",omitempty"`
 }
